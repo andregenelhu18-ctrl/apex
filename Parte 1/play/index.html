@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex: Ocean Predator</title>
+<meta name="description" content="Raise a shark pup into the top predator of a living ocean. Play in the browser.">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a2f4a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #06304a; touch-action: none; -webkit-user-select: none; user-select: none }
+canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; background: #06304a }
+.abre { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 7vw; color: #f0f8f8; background: #06304a url(cover.jpg) 80% 30% / cover; font: 600 20px/1.35 "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Arial, sans-serif; transition: opacity .6s }
+.abre.fim { opacity: 0; pointer-events: none }
+.nome { width: min(40vw, 380px); height: auto; margin-bottom: 30px }
+.trilho { width: min(40vw, 380px); height: 14px; border-radius: 7px; background: rgba(2, 20, 34, .62); overflow: hidden }
+.trilho i { display: block; width: 0; height: 100%; border-radius: 7px; background: #f6c14b; transition: width .25s }
+.msg { margin: 14px 0 0; max-width: 30em; text-shadow: 0 1px 6px rgba(2, 20, 34, .7) }
+.erro .trilho { display: none }
+@media (max-aspect-ratio: 1/1) {
+  .abre { justify-content: flex-end; align-items: center; text-align: center; padding: 0 24px calc(6vh + env(safe-area-inset-bottom)); background-position: 72% 0 }
+  .nome, .trilho { width: min(74vw, 380px) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .abre, .trilho i { transition: none }
+}
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1" aria-label="Apex: Ocean Predator"></canvas>
+<div class="abre" id="abre">
+  <img class="nome" id="nome" src="name-en.png" width="640" height="279" alt="Apex: Ocean Predator">
+  <div class="trilho" id="trilho" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="barra"></i></div>
+  <p class="msg" id="msg" aria-live="polite">Loading the sea</p>
+</div>
+<script>
+// Abre o jogo no navegador: baixa os arquivos mostrando quanto falta e liga o Unity.
+// APEX_ARQUIVOS é preenchido pelo menu Apex > Gerar versão web (tamanho de cada arquivo e, se ele passou do limite do site, os pedaços).
+(function () {
+  // começa em inglês, como o jogo no navegador; em português só para quem já escolheu português nos Ajustes (o jogo deixa isso anotado)
+  var pt = false;
+  try { pt = localStorage.getItem("apex_idioma") === "pt"; } catch (e) { }
+  var T = pt ? {
+    baixa: "Carregando o mar", de: " de ", liga: "Abrindo o jogo",
+    rede: "Não deu para baixar o jogo. Confira a internet e recarregue a página.",
+    velho: "Este navegador não consegue abrir o jogo. Tente no Chrome, Edge ou Firefox atualizado, num computador.",
+    falha: "O jogo parou de responder. Recarregue a página para tentar de novo."
+  } : {
+    baixa: "Loading the sea", de: " of ", liga: "Starting the game",
+    rede: "The game couldn't be downloaded. Check your connection and reload the page.",
+    velho: "This browser can't run the game. Try an up-to-date Chrome, Edge or Firefox on a computer.",
+    falha: "The game stopped responding. Reload the page to try again."
+  };
+  var ARQ = {"play.data.unityweb":{"tam":27890484,"partes":["play.data.unityweb.1","play.data.unityweb.2","play.data.unityweb.3","play.data.unityweb.4"]},"play.framework.js.unityweb":{"tam":82577,"partes":["play.framework.js.unityweb"]},"play.jpg":{"tam":30114,"partes":["play.jpg"]},"play.wasm.unityweb":{"tam":14706695,"partes":["play.wasm.unityweb","play.wasm.unityweb.2"]}};
+  var pasta = "Build/";
+  var N = { data: "play.data.unityweb", fw: "play.framework.js.unityweb", code: "play.wasm.unityweb", loader: "play.loader.js" };
+  var el = function (id) { return document.getElementById(id); };
+  var tela = el("unity-canvas"), abre = el("abre"), barra = el("barra"), trilho = el("trilho"), msg = el("msg");
+  if (pt) {
+    document.documentElement.lang = "pt-BR"; document.title = "Apex: Predador dos Mares";
+    el("nome").src = "name-pt.png"; el("nome").alt = "Apex: Predador dos Mares";
+  }
+  msg.textContent = T.baixa;
+  tela.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  // as setas, o espaço e a roda do mouse são do jogo: não podem rolar a página em volta dele
+  window.addEventListener("keydown", function (e) { if (/^(Arrow(Up|Down|Left|Right)| )$/.test(e.key)) e.preventDefault(); });
+  window.addEventListener("wheel", function (e) { e.preventDefault(); }, { passive: false });
+
+  function anda(p) { p = Math.max(0, Math.min(1, p)); barra.style.width = (p * 100).toFixed(1) + "%"; trilho.setAttribute("aria-valuenow", Math.round(p * 100)); }
+  var parou = false;
+  function erro(texto, motivo) { if (parou) return; parou = true; if (motivo) console.error(motivo); abre.classList.remove("fim"); abre.classList.add("erro"); msg.textContent = texto; }
+
+  var total = 0, veio = 0;
+  function mb(b) { return (b / 1048576).toFixed(0); }
+  function baixa(nome) {
+    var a = ARQ[nome]; total += a.tam;
+    return Promise.all(a.partes.map(function (p) {
+      return fetch(pasta + p + "?" + a.tam).then(function (r) {
+        if (!r.ok) throw new Error(p + ": " + r.status);
+        if (!r.body || !r.body.getReader) return r.blob().then(function (b) { conta(b.size); return b; });
+        var leitor = r.body.getReader(), ped = [];
+        return (function le() {
+          return leitor.read().then(function (x) {
+            if (x.done) return new Blob(ped);
+            ped.push(x.value); conta(x.value.length); return le();
+          });
+        })();
+      });
+    })).then(function (bs) { return URL.createObjectURL(new Blob(bs)); });
+  }
+  function conta(n) { veio += n; if (parou) return; anda(0.9 * veio / total); msg.textContent = T.baixa + " (" + mb(veio) + T.de + mb(total) + " MB)"; }
+
+  function script(url) {
+    return new Promise(function (ok, nao) {
+      var s = document.createElement("script"); s.src = url; s.onload = ok; s.onerror = function () { nao(new Error(url)); };
+      document.body.appendChild(s);
+    });
+  }
+
+  var gl = null;
+  try { gl = document.createElement("canvas").getContext("webgl2"); } catch (e) { }
+  if (!gl) { erro(T.velho); return; }
+  var perde = gl.getExtension("WEBGL_lose_context"); if (perde) perde.loseContext();
+
+  var config = {
+    streamingAssetsUrl: "StreamingAssets", companyName: "andregenelhu18", productName: "Apex - Predador dos Mares", productVersion: "1.0.5",
+    dataUrl: pasta + N.data, frameworkUrl: pasta + N.fw, codeUrl: pasta + N.code,
+    showBanner: function (texto, tipo) { if (tipo === "error") erro(T.falha, texto); else console.warn(texto); }
+  };
+  var pronto = ARQ ? Promise.all([baixa(N.data), baixa(N.code), baixa(N.fw)]).then(function (u) {
+    config.dataUrl = u[0]; config.codeUrl = u[1]; config.frameworkUrl = u[2];
+    config.cacheControl = function () { return "no-store"; };      // o navegador já guarda os arquivos baixados acima
+  }) : Promise.resolve();
+
+  pronto.then(function () { return script(pasta + N.loader); }).then(function () {
+    msg.textContent = T.liga;
+    return createUnityInstance(tela, config, function (p) { anda(ARQ ? 0.9 + 0.1 * p : p); }).then(function (jogo) {
+      window.apex = jogo; anda(1); abre.classList.add("fim"); tela.focus();
+      setTimeout(function () { if (!parou) abre.style.display = "none"; }, 800);
+    }, function (e) { erro(T.falha, e); });
+  }, function (e) { erro(T.rede, e); });
+})();
+</script>
+</body>
+</html>
